@@ -1,0 +1,273 @@
+﻿@model List<MakerChecker.Models.DBEntities.FileMetaData>
+@using static MakerChecker.Models.Enums.MackerCheckerEnum
+
+@{
+    ViewData["Title"] = "Maker - Checker Portal";
+    var selectedRole = ViewBag.SelectedRole as string;
+}
+
+<div class="container mt-5">
+    <!-- Alert Messages -->
+    @if (TempData["Success"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            @TempData["Success"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+    @if (TempData["Error"] != null)
+    {
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            @TempData["Error"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    }
+    <div id="apiAlert" class="alert d-none" role="alert"></div>
+
+    <!-- 1. WHO ARE YOU? ROLE SELECTION -->
+    <div id="roleSelectionSection" class="text-center py-5 @(string.IsNullOrEmpty(selectedRole) ? "" : "d-none")">
+        <h2 class="mb-4 fw-bold">Who are you?</h2>
+        <p class="text-muted mb-4">Select your role to continue</p>
+        <div class="d-flex justify-content-center gap-4">
+            <button type="button" class="btn btn-primary btn-lg px-5 py-3" onclick="selectRole('maker')">
+                Maker
+            </button>
+            <button type="button" class="btn btn-dark btn-lg px-5 py-3" onclick="selectRole('checker')">
+                Checker
+            </button>
+        </div>
+    </div>
+
+    <!-- 2. MAKER SECTION -->
+    <div id="makerSection" class="@(selectedRole == "maker" ? "" : "d-none")">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>Maker - Upload CSV File</h3>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetRole()">Switch Role</button>
+        </div>
+
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <form asp-action="Upload" asp-controller="Home" method="post" enctype="multipart/form-data">
+                    @Html.AntiForgeryToken()
+                    <div class="mb-3">
+                        <label for="userName" class="form-label fw-semibold">User Name</label>
+                        <input type="text" class="form-control" id="userName" name="userName" placeholder="Enter your name" required />
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="csvFile" class="form-label fw-semibold">Upload CSV File (Columns: Name, Age, PhoneNumber)</label>
+                        <input type="file" class="form-control" id="csvFile" name="csvFile" accept=".csv" required />
+                    </div>
+
+                    <button type="submit" class="btn btn-success px-4">Submit</button>
+                </form>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 3. CHECKER SECTION -->
+    <div id="checkerSection" class="@(selectedRole == "checker" ? "" : "d-none")">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h3>Checker - Review Uploaded Files</h3>
+            <button type="button" class="btn btn-outline-secondary btn-sm" onclick="resetRole()">Switch Role</button>
+        </div>
+
+        <div class="row">
+            <!-- Left Column: List of all files -->
+            <div class="col-md-5">
+                <div class="card shadow-sm">
+                    <div class="card-header fw-semibold">Uploaded Files</div>
+                    <div class="list-group list-group-flush">
+                        @if (!Model.Any())
+                        {
+                            <div class="list-group-item text-muted">No files uploaded yet.</div>
+                        }
+                        else
+                        {
+                            foreach (var file in Model)
+                            {
+                                var badgeClass = file.Status switch
+                                {
+                                    FileStatus.Approved => "bg-success",
+                                    FileStatus.Reject => "bg-danger",
+                                    _ => "bg-warning text-dark"
+                                };
+
+                                <button type="button"
+                                        class="list-group-item list-group-item-action d-flex justify-content-between align-items-center file-item"
+                                        onclick="showFileDetails(this)"
+                                        data-id="@file.FileId"
+                                        data-filename="@file.FileName"
+                                        data-username="@file.UserName"
+                                        data-date="@file.UploadedDate.ToString("dd MMM yyyy hh:mm tt")"
+                                        data-status="@file.Status"
+                                        data-remark="@(file.Remark ?? "")">
+                                    <div>
+                                        <div class="fw-semibold">@file.FileName</div>
+                                        <small class="text-muted">By @file.UserName</small>
+                                    </div>
+                                    <span class="badge @badgeClass">@file.Status</span>
+                                </button>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Selected File Metadata & Actions -->
+            <div class="col-md-7">
+                <div id="fileDetailsPlaceholder" class="card shadow-sm text-center p-5 text-muted">
+                    Select a file from the left list to view metadata and take action.
+                </div>
+
+                <div id="fileDetailsCard" class="card shadow-sm d-none">
+                    <div class="card-header fw-semibold d-flex justify-content-between align-items-center">
+                        <span>File Metadata</span>
+                        <span id="detailStatusBadge" class="badge"></span>
+                    </div>
+                    <div class="card-body">
+                        <input type="hidden" id="selectedFileId" />
+
+                        <table class="table table-bordered mb-4">
+                            <tbody>
+                                <tr>
+                                    <th style="width: 35%;">File Name</th>
+                                    <td id="detailFileName"></td>
+                                </tr>
+                                <tr>
+                                    <th>Uploaded By (Maker)</th>
+                                    <td id="detailUserName"></td>
+                                </tr>
+                                <tr>
+                                    <th>Uploaded Date</th>
+                                    <td id="detailUploadedDate"></td>
+                                </tr>
+                                <tr>
+                                    <th>Status</th>
+                                    <td id="detailStatus"></td>
+                                </tr>
+                                <tr id="detailRemarkRow" class="d-none">
+                                    <th>Rejection Remark</th>
+                                    <td id="detailRemark" class="text-danger"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <!-- Action Buttons -->
+                        <div class="d-flex gap-2 mb-3">
+                            <a id="btnDownloadFile" href="#" class="btn btn-outline-primary">
+                                Download File
+                            </a>
+                            <button type="button" id="btnApprove" class="btn btn-success" onclick="submitStatus(1)">
+                                Approve
+                            </button>
+                            <button type="button" id="btnShowReject" class="btn btn-danger" onclick="toggleRejectBox()">
+                                Reject
+                            </button>
+                        </div>
+
+                        <!-- Reject Remark Box (Hidden until Reject is clicked) -->
+                        <div id="rejectRemarkBox" class="border rounded p-3 bg-light d-none">
+                            <label for="rejectRemarkInput" class="form-label fw-semibold text-danger">
+                                Add Remark (Required for Rejection)
+                            </label>
+                            <textarea id="rejectRemarkInput" class="form-control mb-2" rows="2" placeholder="Enter reason for rejection..."></textarea>
+                            <button type="button" class="btn btn-danger btn-sm" onclick="submitReject()">
+                                Submit Rejection
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function selectRole(role) {
+            document.getElementById('roleSelectionSection').classList.add('d-none');
+            document.getElementById('makerSection').classList.toggle('d-none', role !== 'maker');
+            document.getElementById('checkerSection').classList.toggle('d-none', role !== 'checker');
+        }
+
+        function resetRole() {
+            document.getElementById('roleSelectionSection').classList.remove('d-none');
+            document.getElementById('makerSection').classList.add('d-none');
+            document.getElementById('checkerSection').classList.add('d-none');
+        }
+
+        function showFileDetails(button) {
+            document.querySelectorAll('.file-item').forEach(el => el.classList.remove('active'));
+            button.classList.add('active');
+
+            const id = button.getAttribute('data-id');
+            const fileName = button.getAttribute('data-filename');
+            const userName = button.getAttribute('data-username');
+            const date = button.getAttribute('data-date');
+            const status = button.getAttribute('data-status');
+            const remark = button.getAttribute('data-remark');
+
+            document.getElementById('fileDetailsPlaceholder').classList.add('d-none');
+            document.getElementById('fileDetailsCard').classList.remove('d-none');
+            document.getElementById('rejectRemarkBox').classList.add('d-none');
+            document.getElementById('rejectRemarkInput').value = '';
+
+            document.getElementById('selectedFileId').value = id;
+            document.getElementById('detailFileName').innerText = fileName;
+            document.getElementById('detailUserName').innerText = userName;
+            document.getElementById('detailUploadedDate').innerText = date;
+            document.getElementById('detailStatus').innerText = status;
+
+            document.getElementById('btnDownloadFile').href = `/Home/Download?fileId=${id}`;
+
+            const remarkRow = document.getElementById('detailRemarkRow');
+            if (remark) {
+                remarkRow.classList.remove('d-none');
+                document.getElementById('detailRemark').innerText = remark;
+            } else {
+                remarkRow.classList.add('d-none');
+            }
+        }
+
+        function toggleRejectBox() {
+            document.getElementById('rejectRemarkBox').classList.remove('d-none');
+            document.getElementById('rejectRemarkInput').focus();
+        }
+
+        function submitReject() {
+            const remark = document.getElementById('rejectRemarkInput').value.trim();
+            if (!remark) {
+                alert('Please enter a remark before submitting rejection.');
+                return;
+            }
+            submitStatus(2, remark);
+        }
+
+        async function submitStatus(statusValue, remark = '') {
+            const fileId = parseInt(document.getElementById('selectedFileId').value);
+
+            const response = await fetch('/Home/ChangeStatus', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    fileId: fileId,
+                    status: statusValue,
+                    remark: remark
+                })
+            });
+
+            const result = await response.json();
+            if (response.ok) {
+                window.location.href = '/Home/Index?role=checker';
+            } else {
+                const alertBox = document.getElementById('apiAlert');
+                alertBox.className = 'alert alert-danger';
+                alertBox.innerText = result.message || 'Failed to update status.';
+            }
+        }
+    </script>
+}
+
+
