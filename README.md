@@ -93,7 +93,7 @@ Stores the actual records extracted from uploaded CSV files.
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/YOUR_USERNAME/MakerChecker.git
+   git clone https://github.com/SunderMishra734/MakerChecker.git
    ```
 
 2. Open the solution in Visual Studio.
